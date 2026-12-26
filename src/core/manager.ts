@@ -3,7 +3,7 @@ export type Ecosystem = "npm" | "pypi" | "cargo" | "alpm";
 
 export interface PackageRecord {
   readonly name: string;
-  readonly version: string;
+  readonly version?: string;
   readonly path?: string;
   readonly description?: string;
   readonly direct?: boolean;

@@ -74,7 +74,7 @@ const matches = await get("typescript", { manager: "pnpm" });
 const preview = await install("serde", { manager: "cargo" });
 ```
 
-Queries return package URLs alongside the manager and scope. For published versions and registry metadata, see [@agntn/registries](https://github.com/agntn/registries). Pass `apply: true` to execute a change from code, and `interactive: true` to inherit the terminal.
+Queries return package URLs alongside the manager and scope. A linked private package can omit `version`. Its package URL then has no version either. For published versions and registry metadata, see [@agntn/registries](https://github.com/agntn/registries). Pass `apply: true` to execute a change from code, and `interactive: true` to inherit the terminal.
 
 ## Integrations
 

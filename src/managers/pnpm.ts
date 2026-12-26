@@ -18,6 +18,8 @@ import {
   declaredTree,
   isJson,
   leaf,
+  nodeLabel,
+  nodeVersion,
   parseJson,
   redact,
   renderAudit,
@@ -90,10 +92,7 @@ function grouped(node: Json): readonly Dependency[] {
 function nested(node: Json): readonly PackageRecord[] {
   return grouped(node).flatMap(({ name, entry }) => {
     const { path } = entry;
-    const own =
-      typeof path === "string"
-        ? [{ name, version: toText(entry["version"], "pnpm list"), path }]
-        : [];
+    const own = typeof path === "string" ? [{ name, path }] : [];
     return [...own, ...nested(entry)];
   });
 }
@@ -134,7 +133,7 @@ async function described(name: string, path: string, direct?: boolean): Promise<
   const { description } = manifest;
   return {
     name,
-    version: toText(manifest["version"], "package.json"),
+    version: nodeVersion(manifest["version"]),
     path,
     description: typeof description === "string" ? description : undefined,
     direct,
@@ -153,7 +152,7 @@ function dependents(node: Json): readonly TreeNode[] {
 }
 
 function explained(name: string, instance: Json): TreeNode {
-  const id = `${name}@${toText(instance["version"], "pnpm why")}`;
+  const id = nodeLabel(name, instance["version"]);
   return {
     label: `${id} (${toText(instance["path"], "pnpm why")})`,
     children: dependents(instance),
@@ -272,7 +271,7 @@ export class Pnpm extends Manager {
     if (linked.length === 0) return `No installed copy of ${name}`;
     return renderTree(
       linked.map((item) => ({
-        label: `${name}@${item.version} (${item.path})`,
+        label: `${nodeLabel(name, item.version)} (${item.path})`,
         children: [leaf(`linked dependency of ${item.workspace ?? "project root"}`)],
       })),
     );
@@ -283,7 +282,10 @@ export class Pnpm extends Manager {
     if (copies.size === 0) return `No installed copy of ${name}`;
     const trees = await Promise.all(
       [...copies].map(async ([path, item]) =>
-        declaredTree(`${name}@${item.version} (${path})`, await installedManifest(name, path)),
+        declaredTree(
+          `${nodeLabel(name, item.version)} (${path})`,
+          await installedManifest(name, path),
+        ),
       ),
     );
     return renderTree(trees);

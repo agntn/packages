@@ -11,6 +11,8 @@ import {
   declaredTree,
   isJson,
   leaf,
+  nodeLabel,
+  nodeVersion,
   parseJson,
   redact,
   renderAudit,
@@ -74,7 +76,7 @@ function record(name: string, entry: Json, direct: boolean): PackageRecord {
   const { path, description } = entry;
   return {
     name,
-    version: toText(entry["version"], "npm"),
+    version: nodeVersion(entry["version"]),
     path: typeof path === "string" ? path : undefined,
     description: typeof description === "string" ? description : undefined,
     direct,
@@ -98,9 +100,7 @@ function dependents(node: Json): readonly TreeNode[] {
   return toList(node["dependents"] ?? [], "npm explain").map((edge) => {
     const from = toJson(edge["from"], "npm explain");
     const origin =
-      typeof from["name"] === "string"
-        ? `${from["name"]}@${toText(from["version"], "npm explain")}`
-        : "project root";
+      typeof from["name"] === "string" ? nodeLabel(from["name"], from["version"]) : "project root";
     const spec = `${toText(edge["name"], "npm explain")}@${toText(edge["spec"], "npm explain")}`;
     return {
       label: `${origin} requires ${spec} (${toText(edge["type"], "npm explain")})`,
@@ -110,7 +110,7 @@ function dependents(node: Json): readonly TreeNode[] {
 }
 
 function explained(node: Json): TreeNode {
-  const id = `${toText(node["name"], "npm explain")}@${toText(node["version"], "npm explain")}`;
+  const id = nodeLabel(toText(node["name"], "npm explain"), node["version"]);
   return {
     label: `${id} (${toText(node["location"], "npm explain")})`,
     children: dependents(node),
@@ -177,8 +177,8 @@ export class Npm extends Manager {
     const tree = toJson(reply.value, "npm ls");
     return Object.entries(toJson(tree["dependencies"] ?? {}, "npm ls")).flatMap(([name, value]) => {
       const entry = toJson(value, "npm ls");
-      // A valid tree omits the version only for absent optional dependencies.
-      return entry["version"] === undefined
+      // Absent optional packages have no path. Private links may have a path but no version.
+      return entry["version"] === undefined && !entry["path"]
         ? []
         : [record(name, entry, entry["extraneous"] !== true)];
     });
@@ -213,7 +213,7 @@ export class Npm extends Manager {
     if (nodes.length === 0) return `No installed copy of ${name}`;
     return renderTree(
       nodes.map((node) => {
-        const id = `${name}@${toText(node["version"], "npm query")}`;
+        const id = nodeLabel(name, node["version"]);
         return declaredTree(`${id} (${toText(node["path"], "npm query")})`, node);
       }),
     );

@@ -21,6 +21,17 @@ export function toList(value: unknown, source: string): readonly Json[] {
   return value.map((item) => toJson(item, source));
 }
 
+export function nodeVersion(value: unknown): string | undefined {
+  return value === undefined || value === null || value === ""
+    ? undefined
+    : toText(value, "package version");
+}
+
+export function nodeLabel(name: string, version: unknown): string {
+  const resolved = nodeVersion(version);
+  return resolved ? `${name}@${resolved}` : name;
+}
+
 export function toText(value: unknown, source: string): string {
   if (typeof value !== "string") {
     throw new PackageError(`${source} returned an unexpected JSON shape`);

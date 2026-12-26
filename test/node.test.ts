@@ -42,6 +42,18 @@ const manifest = (name: string, version: string, extra: object = {}): string =>
 describe("npm", () => {
   const ls = "ls --long --depth=0 --json";
 
+  it("keeps installed links without versions but omits absent optional packages", async () => {
+    const linked = { name: "lib", path: "/app/lib", location: "node_modules/lib" };
+    const npm = new Npm(
+      context("project", {
+        [ls]: { dependencies: { lib: linked, absent: {} } },
+        "query #lib --json": [linked],
+      }),
+    );
+    await expect(npm.list()).resolves.toMatchObject([{ name: "lib", version: undefined }]);
+    await expect(npm.dependencies?.("lib")).resolves.toContain("lib (/app/lib)");
+  });
+
   it("finds a dotted npm alias by its installed name", async () => {
     const node = {
       name: "real",
@@ -186,6 +198,25 @@ describe("pnpm", () => {
     );
     await expect(empty.list()).resolves.toEqual([]);
     await expect(empty.why?.("a")).resolves.toBe("No installed copy of a");
+  });
+
+  it("reports a versionless private link without inventing a version", async () => {
+    const path = await tree({
+      "package.json": JSON.stringify({ private: true, dependencies: { lib: "link:lib" } }),
+      "lib/package.json": JSON.stringify({ private: true, name: "lib" }),
+    });
+    const lib = join(path, "lib");
+    const pnpm = new Pnpm(
+      context("project", {
+        [list]: [{ path, dependencies: { lib: { path: lib, version: "link:lib" } } }],
+        "why --json lib": [],
+      }),
+    );
+    await expect(pnpm.get("lib")).resolves.toMatchObject([
+      { name: "lib", version: undefined, path: lib },
+    ]);
+    await expect(pnpm.why?.("lib")).resolves.toContain(`lib (${lib})`);
+    await expect(pnpm.dependencies?.("lib")).resolves.toContain(`lib (${lib})`);
   });
 
   it("identifies unnamed pnpm workspace members by path across inventory and updates", async () => {

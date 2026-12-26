@@ -43,7 +43,7 @@ export function packageName(name: string, ecosystem: Ecosystem) {
 
 function identify(item: PackageRecord | OutdatedPackage, source: Source) {
   const type = source.ecosystem;
-  const version = "version" in item ? item.version : item.current;
+  const version = "current" in item ? item.current : item.version;
   const split = type === "npm" ? item.name.indexOf("/") : -1;
   return buildPURL({
     type,
