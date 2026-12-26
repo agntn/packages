@@ -188,6 +188,32 @@ describe("pnpm", () => {
     await expect(empty.why?.("a")).resolves.toBe("No installed copy of a");
   });
 
+  it("identifies unnamed pnpm workspace members by path across inventory and updates", async () => {
+    const path = await tree({
+      "package.json": JSON.stringify({ private: true, dependencies: { a: "1" } }),
+      "node_modules/a/package.json": manifest("a", "1.0.0"),
+    });
+    const dependencies = { a: { path: join(path, "node_modules/a"), version: "1.0.0" } };
+    const pnpm = new Pnpm(
+      context("workspace", {
+        [`${list} -r`]: [{ path, dependencies }],
+        "why --json a -r": [],
+        "outdated --format json -r": {
+          a: {
+            current: "1.0.0",
+            wanted: "1.0.0",
+            latest: "2.0.0",
+            dependentPackages: [{ location: path }],
+          },
+        },
+      }),
+    );
+    await expect(pnpm.get("a")).resolves.toMatchObject([{ name: "a", workspace: path }]);
+    await expect(pnpm.outdated?.()).resolves.toMatchObject([
+      { name: "a", workspace: path, latest: "2.0.0" },
+    ]);
+  });
+
   it("splits workspace outdated keys into one row per dependent project", async () => {
     const root = await tree({ "package.json": manifest("root", "0.0.0") });
     const entry = (current: string, dependents: readonly string[]) => ({

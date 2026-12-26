@@ -178,7 +178,7 @@ function outdatedRecords(key: string, value: unknown, scope: Scope): readonly Ou
   if (scope !== "workspace") return [found];
   return toList(entry["dependentPackages"], "pnpm outdated").map((dependent) => ({
     ...found,
-    workspace: toText(dependent["name"], "pnpm outdated"),
+    workspace: toText(dependent["name"] || dependent["location"], "pnpm outdated"),
   }));
 }
 
@@ -229,7 +229,7 @@ export class Pnpm extends Manager {
             const path = toText(entry["path"], "pnpm list");
             const found = await described(name, path, group !== "unsavedDependencies");
             return workspace
-              ? { ...found, workspace: toText(project["name"], "pnpm list") }
+              ? { ...found, workspace: toText(project["name"] || project["path"], "pnpm list") }
               : found;
           }),
         );
