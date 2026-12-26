@@ -293,6 +293,29 @@ describe("pnpm", () => {
     ]);
   });
 
+  it("uses pnpm 10 dependency edges, never the project itself, for why and get", async () => {
+    const path = await tree({
+      "package.json": manifest("app", "3.0.0"),
+      "node_modules/foo/package.json": manifest("foo", "1.0.0"),
+    });
+    const app = { name: "app", version: "3.0.0", path };
+    const foo = { version: "1.0.0", path: join(path, "node_modules/foo") };
+    const pnpm = new Pnpm(
+      context("project", {
+        [list]: [app],
+        "why --json absent": [app],
+        "why --json foo": [
+          { ...app, dependencies: { middle: { version: "2.0.0", dependencies: { foo } } } },
+        ],
+      }),
+    );
+    await expect(pnpm.get("absent")).resolves.toEqual([]);
+    await expect(pnpm.get("foo")).resolves.toMatchObject([
+      { name: "foo", version: "1.0.0", direct: false },
+    ]);
+    await expect(pnpm.why?.("foo")).resolves.toMatch(/foo@1\.0\.0.*middle@2\.0\.0.*app@3\.0\.0/s);
+  });
+
   it("splits workspace outdated keys into one row per dependent project", async () => {
     const root = await tree({ "package.json": manifest("root", "0.0.0") });
     const entry = (current: string, dependents: readonly string[]) => ({

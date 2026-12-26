@@ -144,6 +144,33 @@ async function described(name: string, path: string, direct?: boolean): Promise<
   };
 }
 
+// pnpm 10 reports project roots, not the matching instances returned by newer versions.
+function whyInstances(roots: readonly Json[], wanted: string): readonly Json[] {
+  const matches = new Map<
+    string,
+    { name: string; path: string; version: unknown; dependents: Json[] }
+  >();
+  function visit(parent: Json, origin: Json) {
+    for (const { name, group, entry } of grouped(parent)) {
+      const edge = { ...origin, depField: group };
+      if (name === wanted) {
+        const path = toText(entry["path"], "pnpm why");
+        const match = matches.get(path) ?? {
+          name,
+          path,
+          version: entry["version"],
+          dependents: [] as Json[],
+        };
+        match.dependents.push(edge);
+        matches.set(path, match);
+      }
+      visit(entry, { name, version: entry["version"], dependents: [edge] });
+    }
+  }
+  for (const root of roots) visit(root, { name: root["name"], version: root["version"] });
+  return [...matches.values()];
+}
+
 function dependents(node: Json): readonly TreeNode[] {
   return toList(node["dependents"] ?? [], "pnpm why").map((from) => {
     const version = from["version"] ? `@${toText(from["version"], "pnpm why")}` : "";
@@ -322,7 +349,8 @@ export class Pnpm extends Manager {
   async #why(name: string): Promise<readonly Json[]> {
     const { value, code } = await this.#json(["why", "--json", name]);
     if (code !== 0) throw new PackageError("pnpm why failed without reporting a reason");
-    return value === undefined ? [] : toList(value, "pnpm why");
+    const rows = value === undefined ? [] : toList(value, "pnpm why");
+    return rows.every((row) => Array.isArray(row["dependents"])) ? rows : whyInstances(rows, name);
   }
 
   async #projects(depth: "0" | "Infinity"): Promise<readonly Json[]> {
