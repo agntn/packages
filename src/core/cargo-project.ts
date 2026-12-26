@@ -13,6 +13,7 @@ interface Resolved {
 }
 
 interface Graph {
+  readonly host: string;
   readonly packages: readonly Resolved[];
   /** Ids something depends on, which leaves out workspace members nothing uses. */
   readonly depended: ReadonlySet<string>;
@@ -68,6 +69,7 @@ async function graph(run: Run): Promise<Graph> {
   const members = array(data["workspace_members"], METADATA).map((id) => string(id, METADATA));
   const nodes = array(record(data["resolve"], METADATA)["nodes"], METADATA);
   return {
+    host,
     packages: array(data["packages"], METADATA).map(resolved),
     ...edges(nodes, new Set(members)),
   };
@@ -97,14 +99,24 @@ function withoutSources(tree: string): string {
  * @returns {Promise<string>} The trees, separated by a blank line.
  */
 export async function lockedTree(run: Run, name: string, args: readonly string[]): Promise<string> {
-  const matches = (await graph(run)).packages.filter((item) => item.name === name);
+  const { host, packages } = await graph(run);
+  const matches = packages.filter((item) => item.name === name);
   if (matches.length === 0)
     throw new PackageError(`cargo: ${name} is not in the locked dependency graph`);
   const trees: string[] = [];
   for (const match of matches) {
     const twin = matches.some((other) => other !== match && other.version === match.version);
     const spec = twin ? match.id : `${match.name}@${match.version}`;
-    const { stdout } = await run(["tree", "--frozen", "--color", "never", ...args, spec]);
+    const { stdout } = await run([
+      "tree",
+      "--frozen",
+      "--target",
+      host,
+      "--color",
+      "never",
+      ...args,
+      spec,
+    ]);
     trees.push(withoutSources(stdout.trimEnd()));
   }
   return trees.join("\n\n");

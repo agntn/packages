@@ -99,6 +99,7 @@ export abstract class ArchManager extends Manager {
 
 // Throws unless `expected` is the one error pacman reported, so a broken query is not "nothing".
 function expectOnly({ stderr, code }: CommandOutput, expected: string): void {
+  if (stderr === expected || stderr === `${expected}\n`) return;
   const errors = lines(stderr).filter((line) => FAILURE.test(line));
   if (errors.length !== 1 || errors[0] !== expected) {
     throw new PackageError(`pacman query failed: ${stderr.trim() || `exit ${code}`}`);

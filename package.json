@@ -67,6 +67,7 @@
     "@agntn/registries": "catalog:deps",
     "@agntn/tools": "catalog:deps",
     "@modelcontextprotocol/server": "catalog:deps",
+    "cross-spawn": "catalog:deps",
     "yaml": "catalog:deps"
   },
   "devDependencies": {

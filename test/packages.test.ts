@@ -3,10 +3,11 @@ import { join, resolve } from "node:path";
 import { tmpdir } from "node:os";
 import { spawnSync } from "node:child_process";
 import { Client, InMemoryTransport } from "@modelcontextprotocol/client";
-import { invokeTool } from "@agntn/tools";
+import { invokeTool, type ToolCallContext } from "@agntn/tools";
 import { it, expect, onTestFinished } from "vite-plus/test";
 import { detect, install, update, create, providers, list } from "../src/index.ts";
 import { createMcpServer } from "../src/mcp.ts";
+import { executableNames } from "../src/core/process.ts";
 import { packageTools } from "../src/tools.ts";
 import extension from "../extensions/omp/packages.ts";
 import { registerOmpExtension, ompToolContext } from "./fixtures/omp-host.ts";
@@ -58,6 +59,32 @@ it("reports native scope capabilities and rejects already cancelled queries", as
   expect(create("cargo").capabilities()).toMatchObject({ owner: false, update: true });
   await expect(list({ manager: "npm", signal: AbortSignal.abort() })).rejects.toThrow();
 });
+it("preserves PATHEXT order without appending a second extension", () => {
+  expect(executableNames("cargo", ".EXE;.CMD")).toEqual(["cargo.exe", "cargo.cmd"]);
+  expect(executableNames("pnpm.CMD", ".EXE;.CMD")).toEqual(["pnpm.CMD"]);
+});
+
+it("refuses an upgrade if the approved distribution disappeared during confirmation", async () => {
+  const cwd = project();
+  const site = process.platform === "win32" ? "Lib" : "lib/python3.13";
+  const dist = join(cwd, ".venv", site, "site-packages", "pkg-1.dist-info");
+  mkdirSync(dist, { recursive: true });
+  writeFileSync(join(cwd, ".venv", "pyvenv.cfg"), "");
+  const tool = packageTools.find((t) => t.name === "packages_update")!;
+  await expect(
+    invokeTool(
+      tool,
+      { cwd, scope: "environment", manager: "uv", name: "pkg", apply: true },
+      {
+        ask: (async () => {
+          rmSync(dist, { recursive: true });
+          return { action: "accept", content: { confirm: true } };
+        }) as ToolCallContext["ask"],
+      },
+    ),
+  ).rejects.toThrow("not installed");
+});
+
 it("never treats an apply flag from a headless client as user approval", async () => {
   const tool = packageTools.find((t) => t.name === "packages_install")!;
   const input = { manager: "npm", name: "is-number", cwd: project(), apply: true };

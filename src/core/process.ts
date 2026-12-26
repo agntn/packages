@@ -1,24 +1,65 @@
 import { execFile, spawn } from "node:child_process";
 import { accessSync, constants, realpathSync, statSync } from "node:fs";
-import { delimiter, dirname, resolve } from "node:path";
+import { createRequire } from "node:module";
+import { delimiter, resolve, sep } from "node:path";
 import { PackageError, type Run, type CommandOutput } from "./manager.ts";
 
+export function executableNames(name: string, extensions: string): string[] {
+  const suffixes = extensions.toLowerCase().split(";").filter(Boolean);
+  return suffixes.some((ext) => name.toLowerCase().endsWith(ext))
+    ? [name]
+    : suffixes.map((ext) => name + ext);
+}
+
+function runnable(path: string) {
+  try {
+    accessSync(path, constants.X_OK);
+    return statSync(path).isFile();
+  } catch {
+    return false;
+  }
+}
+
+function candidates(name: string) {
+  return process.platform === "win32"
+    ? executableNames(name, process.env.PATHEXT || ".COM;.EXE;.BAT;.CMD")
+    : [name];
+}
+
 export function executables(name: string, cwd: string): string[] {
-  const dirs = name.includes("/") ? [""] : (process.env.PATH ?? "").split(delimiter);
+  const names = candidates(name);
+  const dirs =
+    name.includes("/") || name.includes(sep) ? [""] : (process.env.PATH ?? "").split(delimiter);
   const seen = new Set<string>();
-  return dirs
-    .map((dir) => resolve(cwd, dir, name))
-    .filter((path) => {
-      try {
-        accessSync(path, constants.X_OK);
-        const directory = realpathSync(dirname(path));
-        if (seen.has(directory) || !statSync(path).isFile()) return false;
-        seen.add(directory);
-        return true;
-      } catch {
-        return false;
-      }
-    });
+  const paths: string[] = [];
+  for (const dir of dirs) {
+    const base = resolve(cwd, process.platform === "win32" ? dir.replaceAll(/^"|"$/g, "") : dir);
+    const matches = names.map((entry) => resolve(base, entry)).filter(runnable);
+    if (!matches.length) continue;
+    const directory = realpathSync(base);
+    if (seen.has(directory)) continue;
+    seen.add(directory);
+    paths.push(...matches);
+  }
+  return paths;
+}
+
+interface Invocation {
+  readonly command: string;
+  readonly args: readonly string[];
+  readonly options?: { readonly windowsVerbatimArguments?: boolean };
+}
+
+function invocation(command: string, args: readonly string[], cwd: string): Invocation {
+  if (process.platform !== "win32") return { command, args };
+  const file = executables(command, cwd)[0];
+  if (!file) throw new PackageError(`Command not found on PATH: ${command}`);
+  if (!/\.(?:bat|cmd)$/i.test(file)) return { command: file, args };
+  // Keep execFile's output bound and abort handling while escaping cmd shims like cross-spawn.
+  const shims = createRequire(import.meta.url)("cross-spawn") as {
+    _parse(file: string, args: readonly string[]): Invocation;
+  };
+  return shims._parse(file, args);
 }
 
 function accepted(
@@ -33,10 +74,12 @@ export function runner(manager: string, cwd: string, signal?: AbortSignal): Run 
     const { promise, resolve: accept, reject } = Promise.withResolvers<CommandOutput>();
     signal?.throwIfAborted();
     const binary = options?.binary ?? manager;
+    const call = invocation(binary, args, cwd);
     const child = execFile(
-      binary,
-      args,
+      call.command,
+      call.args,
       {
+        ...call.options,
         cwd,
         signal,
         encoding: "utf8",
@@ -74,7 +117,9 @@ export async function execute(
 ): Promise<void> {
   options.signal?.throwIfAborted();
   const { promise, resolve: done, reject } = Promise.withResolvers<void>();
-  const child = spawn(plan.manager, plan.args, {
+  const call = invocation(plan.manager, plan.args, plan.cwd);
+  const child = spawn(call.command, call.args, {
+    ...call.options,
     cwd: plan.cwd,
     signal: options.signal,
     stdio: options.interactive ? "inherit" : "ignore",

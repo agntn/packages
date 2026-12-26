@@ -155,6 +155,9 @@ describe.skipIf(!native)("arch against an isolated database", () => {
     await expect(manager.owner(join(root, "root/usr/bin/alias"))).resolves.toEqual(owned);
     await writeFile(join(root, "app"), "");
     await expect(manager.owner(join(root, "app"))).resolves.toEqual([]);
+    const multiline = join(root, "two\nlines");
+    await writeFile(multiline, "");
+    await expect(manager.owner(multiline)).resolves.toEqual([]);
   });
 
   it("reads both dependency directions and fails for an absent package", async () => {

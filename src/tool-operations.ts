@@ -1,7 +1,10 @@
+import { statSync } from "node:fs";
+import { join } from "node:path";
 import { Type, type ToolCallContext, type ToolResult } from "@agntn/tools";
 import * as api from "./index.ts";
 import { change, type Change } from "./core/change.ts";
 import { execute } from "./core/process.ts";
+import { findVenv } from "./core/uv-venv.ts";
 
 interface Selection extends api.Query {
   readonly global?: boolean;
@@ -49,10 +52,12 @@ export async function available(p: api.Options) {
 }
 const warnings = (failures: readonly api.Failure[]) =>
   failures.map((f) => `Failed ${f.manager}/${f.scope}: ${f.error}`);
-function display(item: (api.PackageRecord | api.OutdatedPackage) & api.Source) {
+function display(
+  item: (api.PackageRecord | api.OutdatedPackage) & api.Source & { readonly purl: string },
+) {
   const label = `${item.manager}/${item.scope} ${item.name}`;
-  if ("current" in item) return `${label} ${item.current} -> ${item.latest}`;
-  return [label, item.version, item.workspace, item.path, item.description]
+  if ("current" in item) return `${label} ${item.current} -> ${item.latest} ${item.purl}`;
+  return [label, item.version, item.purl, item.workspace, item.path, item.description]
     .filter(Boolean)
     .join(" ");
 }
@@ -64,9 +69,9 @@ export async function inventory(op: "list" | "get" | "outdated", p: Selection) {
       ? api.list(selection)
       : api.outdated(selection));
   const start = p.offset ?? 0;
-  const items = data.items.slice(start, start + (p.limit === 0 ? 50 : (p.limit ?? 50)));
+  const items = data.items.slice(start, start + (p.limit ?? 50));
   const end = start + items.length;
-  const nextOffset = end < data.items.length ? end : null;
+  const nextOffset = items.length && end < data.items.length ? end : null;
   return result({ ...data, items, total: data.items.length, nextOffset }, [
     ...items.map(display),
     `${data.items.length} matches${nextOffset === null ? "" : `, next offset ${nextOffset}`}`,
@@ -90,6 +95,21 @@ export async function report(op: "why" | "dependencies" | "audit", p: Selection)
 function cliHost(host: unknown): host is { cli: true; json: boolean } {
   return typeof host === "object" && host !== null && "cli" in host && host.cli === true;
 }
+async function confirmChange(text: string, ask: ToolCallContext["ask"]) {
+  const answer = await ask?.({
+    message: `Run ${text}? This may execute package scripts.`,
+    schema: Type.Object({ confirm: Type.Boolean({ title: "Run command" }) }),
+  });
+  if (answer?.action !== "accept" || answer.content.confirm !== true)
+    throw new api.PackageError("Not applied: interactive approval required");
+}
+
+function environmentIdentity(plan: api.ChangeResult) {
+  if (plan.manager !== "uv" || plan.scope !== "environment") return undefined;
+  const config = statSync(join(findVenv(plan.cwd), "pyvenv.cfg"), { bigint: true });
+  return `${config.dev}:${config.ino}:${config.ctimeNs}`;
+}
+
 export async function mutate(
   request: Change,
   p: Selection,
@@ -101,12 +121,14 @@ export async function mutate(
   const text = `${command} (${plan.scope}, ${JSON.stringify(plan.cwd)})`;
   if (!p.apply) return result(plan, [`Preview: ${text}`]);
   if (!cliHost(host)) {
-    const answer = await ask?.({
-      message: `Run ${text}? This may execute package scripts.`,
-      schema: Type.Object({ confirm: Type.Boolean({ title: "Run command" }) }),
-    });
-    if (answer?.action !== "accept" || answer.content.confirm !== true)
-      throw new api.PackageError("Not applied: interactive approval required");
+    const environment = environmentIdentity(plan);
+    await confirmChange(text, ask);
+    const current = await change(request, selection);
+    if (
+      environmentIdentity(current) !== environment ||
+      JSON.stringify(current) !== JSON.stringify(plan)
+    )
+      throw new api.PackageError("Command changed during confirmation. Preview it again.");
   }
   const interactive = cliHost(host) && !host.json && Boolean(process.stdin.isTTY);
   await execute(plan, { interactive, signal });

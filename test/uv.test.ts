@@ -30,7 +30,7 @@ function uv(scope: Scope, reply: (args: readonly string[]) => Partial<CommandOut
     stdout: "",
     stderr: "",
     code: 0,
-    ...reply(args),
+    ...(args.includes("--show-settings") ? { stdout: "connectivity: Online," } : reply(args)),
   }));
   return { manager: new Uv({ cwd, scope, run }), run };
 }
@@ -161,6 +161,18 @@ describe("project scope", () => {
       idna: { name: "idna", version: "3.0", latest_version: "3.0", dependencies: [] },
       workspace: { kind: "workspace", path: "/w", dependencies: [] },
     },
+  });
+
+  it("reads dependency groups when uv omits workspace members", async () => {
+    const stdout = JSON.stringify({
+      resolution: {
+        root: { dependencies: [{ id: "lib" }] },
+        lib: { name: "lib", version: "1", latest_version: "2" },
+      },
+    });
+    const { manager } = uv("project", () => ({ stdout }));
+    await expect(manager.list()).resolves.toEqual([{ name: "lib", version: "1", direct: true }]);
+    await expect(manager.outdated()).resolves.toEqual([{ name: "lib", current: "1", latest: "2" }]);
   });
 
   it("lists locked dependencies and only the outdated ones, without source URLs", async () => {

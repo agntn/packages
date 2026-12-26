@@ -25,11 +25,15 @@ function findUp(start: string, entry: string): string | undefined {
  * @returns {string} Path of the virtual environment.
  */
 export function findVenv(cwd: string): string {
-  const root = findUp(cwd, ".venv");
-  const venv = root === undefined ? undefined : join(root, ".venv");
-  if (venv === undefined || !existsSync(join(venv, "pyvenv.cfg")))
+  const venv = nearestVenv(cwd);
+  if (venv === undefined)
     throw new PackageError("No virtual environment found (.venv); create one with `uv venv`");
   return venv;
+}
+
+export function nearestVenv(cwd: string) {
+  const root = findUp(cwd, ".venv");
+  return root && existsSync(join(root, ".venv", "pyvenv.cfg")) ? join(root, ".venv") : undefined;
 }
 
 /**

@@ -41,7 +41,7 @@ interface TreeNode {
 }
 
 interface Tree {
-  readonly members: readonly { readonly name: string }[];
+  readonly members?: readonly { readonly name: string }[];
   readonly resolution: Readonly<Record<string, TreeNode>>;
 }
 
@@ -56,7 +56,13 @@ function parseJson(stdout: string, command: string): unknown {
 
 function isTree(value: unknown): value is Tree {
   const tree = value as Partial<Tree> | null;
-  return Array.isArray(tree?.members) && typeof tree.resolution === "object";
+  return (
+    !!tree &&
+    (tree.members === undefined || Array.isArray(tree.members)) &&
+    !!tree.resolution &&
+    typeof tree.resolution === "object" &&
+    !Array.isArray(tree.resolution)
+  );
 }
 
 // Declared by any workspace member, through its extras and groups too.
@@ -65,7 +71,7 @@ function directNames(
   members: readonly string[],
 ): readonly string[] {
   return Object.values(nodes)
-    .filter((node) => node.name !== undefined && members.includes(node.name))
+    .filter((node) => (node.name === undefined ? !members.length : members.includes(node.name)))
     .flatMap((node) =>
       (node.dependencies ?? []).flatMap(({ id }) => {
         const target = nodes[id]?.name;
@@ -91,7 +97,7 @@ function treePackage(
 export function parseTree(stdout: string): readonly TreePackage[] {
   const tree = parseJson(stdout, "uv tree");
   if (!isTree(tree)) throw new PackageError("Unexpected uv tree JSON schema");
-  const members = tree.members.map((member) => member.name);
+  const members = (tree.members ?? []).map((member) => member.name);
   const direct = new Set(directNames(tree.resolution, members));
   const packages = new Map<string, TreePackage>();
   for (const node of Object.values(tree.resolution)) {

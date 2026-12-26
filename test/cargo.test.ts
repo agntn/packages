@@ -90,6 +90,9 @@ describe("cargo project scope", () => {
     const { run, calls } = fake({ ...PROJECT, tree: "twin v1.0.0\n" });
 
     await cargo("project", run).why?.("twin");
+    for (const args of calls.filter((entry) => entry[0] === "tree")) {
+      expect(args[args.indexOf("--target") + 1]).toBe("x86_64-unknown-linux-gnu");
+    }
 
     expect(calls.filter((args) => args[0] === "tree").map((args) => args.at(-1))).toEqual([
       "reg#twin@1.0.0",

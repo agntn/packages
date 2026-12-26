@@ -185,11 +185,11 @@ export class Npm extends Manager {
   }
 
   override async get(name: string): Promise<readonly PackageRecord[]> {
-    return (await this.#query(selector(name))).map((node) => queried(node));
+    return (await this.#installed(name)).map(({ item }) => item);
   }
 
   override async owner(path: string): Promise<readonly PackageRecord[]> {
-    const installed = (await this.#query("*")).map((node) => queried(node));
+    const installed = (await this.#installed()).map(({ item }) => item);
     const found = await owningPackage(path, installed);
     return found ? [found] : [];
   }
@@ -209,12 +209,12 @@ export class Npm extends Manager {
   }
 
   override async dependencies?(name: string): Promise<string> {
-    const nodes = await this.#query(selector(name));
+    const nodes = await this.#installed(name);
     if (nodes.length === 0) return `No installed copy of ${name}`;
     return renderTree(
-      nodes.map((node) => {
-        const id = nodeLabel(name, node["version"]);
-        return declaredTree(`${id} (${toText(node["path"], "npm query")})`, node);
+      nodes.map(({ item, node }) => {
+        const id = nodeLabel(name, item.version);
+        return declaredTree(`${id} (${toText(item.path, "npm query")})`, node);
       }),
     );
   }
@@ -242,6 +242,39 @@ export class Npm extends Manager {
       metadata["vulnerabilities"],
       found.map((entry) => vulnerability(entry)),
     );
+  }
+
+  async #installed(name?: string) {
+    const nodes = await this.#query(name ? selector(name) : "*");
+    const result: { item: PackageRecord; node: Json }[] = [];
+    let links: Map<string, PackageRecord[]> | undefined;
+    for (const node of nodes) {
+      const item = queried(node);
+      const location = toText(node["location"], "npm query");
+      let matches: readonly PackageRecord[] | undefined;
+      if (item.path && !/(?:^|\/)node_modules\//.test(location)) {
+        links ??= await this.#links();
+        matches = links.get(item.path);
+      }
+      for (const record of matches ?? [item]) result.push({ item: record, node });
+    }
+    return name ? result.filter(({ item }) => item.name === name) : result;
+  }
+
+  // npm query collapses symlinks to their targets. npm ls preserves their dependency keys.
+  async #links() {
+    const links = new Map<string, PackageRecord[]>();
+    await Promise.all(
+      (await this.list()).map(async (item) => {
+        if (!item.path) return;
+        const path = await canonical(item.path);
+        if (!path || path === item.path) return;
+        const group = links.get(path) ?? [];
+        group.push(item);
+        links.set(path, group);
+      }),
+    );
+    return links;
   }
 
   // Installed packages matching a dependency selector, without the root project.

@@ -36,7 +36,7 @@ packages audit --manager npm
 
 ## Changes
 
-`install`, `remove`, `update`, `sync` and `clean` print the command and working directory first. Nothing runs unless you pass `--apply`. Use bare package names, not flags, URLs, paths or version ranges.
+Run `install`, `remove`, `update`, `sync` or `clean` without `--apply` to inspect the command and working directory. With `--apply`, the CLI runs the command immediately, without a preview. Use bare package names, not flags, URLs, paths or version ranges.
 
 ```sh
 packages install zod --manager pnpm

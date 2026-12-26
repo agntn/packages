@@ -6,6 +6,7 @@ import { Paru } from "../managers/paru.ts";
 import { Pnpm } from "../managers/pnpm.ts";
 import { Uv } from "../managers/uv.ts";
 import { detect } from "./detect.ts";
+import { nearestVenv } from "./uv-venv.ts";
 import {
   PackageError,
   type Scope,
@@ -111,6 +112,10 @@ export function targets(options: Options, operation: "owner" | "list" | "outdate
       .filter((scope) => {
         if (options.scope) return scope === options.scope;
         if (scope === "global" || scope === "system") return true;
+        if (scope === "environment")
+          return (
+            operation === "owner" && cls.key === "uv" && !!nearestVenv(resolve(options.cwd ?? "."))
+          );
         return scope === "project" && projects.some((p) => p.manager === cls.key);
       })
       .map((scope) => target({ ...options, scope, manager: cls.key })),

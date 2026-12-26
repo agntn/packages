@@ -1,4 +1,4 @@
-import { resolve } from "node:path";
+import { resolve, sep } from "node:path";
 import { buildPURL } from "@agntn/registries";
 import {
   PackageError,
@@ -104,8 +104,10 @@ export const outdated = (options: Query = {}) =>
 export async function owner(file: string, options: Options = {}) {
   if (!file || file.includes("\0")) throw new PackageError("Expected a file path or command");
   const cwd = resolve(options.cwd ?? ".");
-  const paths = file.includes("/") ? [resolve(cwd, file)] : executables(file, cwd);
+  const paths =
+    file.includes("/") || file.includes(sep) ? [resolve(cwd, file)] : executables(file, cwd);
   if (!paths.length) throw new PackageError(`Command not found on PATH: ${file}`);
+  const failures: Failure[] = [];
   const result = await collect(
     { ...options, all: !options.manager },
     {
@@ -113,13 +115,28 @@ export async function owner(file: string, options: Options = {}) {
       read: async (t) => {
         const items: Array<PackageRecord & { file: string }> = [];
         if (!t.instance.owner) throw new PackageError(`No owner query for ${t.manager}/${t.scope}`);
-        for (const path of paths)
-          for (const row of await t.instance.owner(path)) items.push({ ...row, file: path });
+        const errors: string[] = [];
+        for (const path of paths) {
+          try {
+            for (const row of await t.instance.owner(path)) items.push({ ...row, file: path });
+          } catch (error) {
+            options.signal?.throwIfAborted();
+            errors.push(`${path}: ${String(error)}`);
+          }
+        }
+        if (errors.length === paths.length) throw new PackageError(errors.join("; "));
+        if (errors.length)
+          failures.push({
+            manager: t.manager,
+            scope: t.scope,
+            ecosystem: t.ecosystem,
+            error: errors.join("; "),
+          });
         return items;
       },
     },
   );
-  return { ...result, paths };
+  return { ...result, paths, failures: [...result.failures, ...failures] };
 }
 
 function tree(operation: "why" | "dependencies", name: string, options: Options) {

@@ -137,7 +137,10 @@ async function described(name: string, path: string, direct?: boolean): Promise<
     path,
     description: typeof description === "string" ? description : undefined,
     direct,
-    binaries: binaries(name, manifest["bin"]),
+    binaries: binaries(
+      typeof manifest["name"] === "string" ? manifest["name"] : name,
+      manifest["bin"],
+    ),
   };
 }
 

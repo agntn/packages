@@ -156,16 +156,21 @@ export class Uv extends Manager {
 
   override async outdated(): Promise<readonly OutdatedPackage[]> {
     assertOnline();
+    const scope = this.context.scope;
+    const environment = scope === "environment" ? findVenv(this.context.cwd) : undefined;
+    const command =
+      scope === "project" ? ["tree", "--frozen"] : [scope === "global" ? "tool" : "pip", "list"];
+    const settings = await this.context.run([...command, "--show-settings"]);
+    if (!/^\s*connectivity: Online,?\s*$/m.test(settings.stdout))
+      throw new PackageError(
+        "Cannot check for outdated packages: uv is offline or connectivity is unknown",
+      );
     if (this.context.scope === "global") {
       const tools = await this.tools("--outdated");
       return tools.flatMap(({ name, version, latest }) => toOutdated(name, version, latest));
     }
-    if (this.context.scope === "environment") {
-      const packages = await this.pipList(
-        findVenv(this.context.cwd),
-        "--outdated",
-        "--exclude-editable",
-      );
+    if (environment) {
+      const packages = await this.pipList(environment, "--outdated", "--exclude-editable");
       return packages.flatMap((item) => toOutdated(item.name, item.version, item.latest_version));
     }
     const packages = await this.tree("--outdated");

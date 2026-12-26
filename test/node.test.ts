@@ -54,6 +54,31 @@ describe("npm", () => {
     await expect(npm.dependencies?.("lib")).resolves.toContain("lib (/app/lib)");
   });
 
+  it("uses the logical dependency name and directness for linked targets", async () => {
+    const root = await tree({
+      "lib/package.json": manifest("actual", "1.0.0"),
+      "node_modules/.keep": "",
+    });
+    await symlink("../lib", join(root, "node_modules/alias"));
+    const node = {
+      name: "actual",
+      version: "1.0.0",
+      path: join(root, "lib"),
+      location: "lib",
+      from: [],
+    };
+    const npm = new Npm(
+      context("project", {
+        [ls]: { dependencies: { alias: { ...node, path: join(root, "node_modules/alias") } } },
+        "query #actual --json": [node],
+        "query #alias --json": [node],
+      }),
+    );
+    await expect(npm.get("alias")).resolves.toMatchObject([{ name: "alias", direct: true }]);
+    await expect(npm.get("actual")).resolves.toEqual([]);
+    await expect(npm.dependencies?.("actual")).resolves.toContain("No installed copy");
+  });
+
   it("finds a dotted npm alias by its installed name", async () => {
     const node = {
       name: "real",
@@ -174,11 +199,24 @@ describe("pnpm", () => {
       "app/node_modules/a/package.json": manifest("a", "1.0.0"),
     });
     const path = join(root, "app");
+    await writeFile(
+      join(root, "node_modules/.pnpm-workspace-state-v1.json"),
+      JSON.stringify({ projects: { [path]: {} } }),
+    );
     const dependencies = { a: { path: join(path, "node_modules/a"), version: "1.0.0" } };
     const prod = new Pnpm(context("project", { [list]: [{ path, dependencies }] }));
     await expect(prod.list()).resolves.toMatchObject([{ name: "a" }]);
     const broken = new Pnpm(context("project", { [list]: [{ path }] }));
     await expect(broken.list()).rejects.toThrow("not installed: a.");
+  });
+
+  it("does not apply an unrelated parent's production policy", async () => {
+    const root = await tree({
+      "node_modules/.modules.yaml": "included:\n  devDependencies: false\n",
+      "app/package.json": manifest("app", "1.0.0", { devDependencies: { x: "1" } }),
+    });
+    const child = new Pnpm(context("project", { [list]: [{ path: join(root, "app") }] }));
+    await expect(child.list()).rejects.toThrow("not installed: x");
   });
 
   it("tells an uninstalled project from one without dependencies", async () => {
@@ -198,6 +236,16 @@ describe("pnpm", () => {
     );
     await expect(empty.list()).resolves.toEqual([]);
     await expect(empty.why?.("a")).resolves.toBe("No installed copy of a");
+  });
+
+  it("keeps the original binary name for an aliased string bin", async () => {
+    const path = await tree({ "lib/package.json": manifest("actual", "1.0.0", { bin: "cli.js" }) });
+    const pnpm = new Pnpm(
+      context("project", {
+        [list]: [{ path, dependencies: { alias: { path: join(path, "lib"), version: "1.0.0" } } }],
+      }),
+    );
+    await expect(pnpm.list()).resolves.toMatchObject([{ name: "alias", binaries: ["actual"] }]);
   });
 
   it("reports a versionless private link without inventing a version", async () => {

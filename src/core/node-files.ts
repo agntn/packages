@@ -29,11 +29,20 @@ export async function includedGroups(directory: string): Promise<Json> {
     const file = join(root, "node_modules", ".modules.yaml");
     const text = await ifExists(() => readFile(file, "utf8"));
     if (text !== undefined) {
+      if (root !== directory && !(await workspaceIncludes(root, directory))) return {};
       const data: unknown = parse(text);
       return isJson(data) && isJson(data["included"]) ? data["included"] : {};
     }
     if (dirname(root) === root) return {};
   }
+}
+
+async function workspaceIncludes(root: string, directory: string) {
+  const file = join(root, "node_modules", ".pnpm-workspace-state-v1.json");
+  const content = await ifExists(() => readFile(file, "utf8"));
+  if (!content) return false;
+  const state = toJson(parseJson(content, file), file);
+  return isJson(state["projects"]) && Object.hasOwn(state["projects"], directory);
 }
 
 export function canonical(path: string): Promise<string | undefined> {
