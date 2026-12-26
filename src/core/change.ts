@@ -20,8 +20,9 @@ function argumentsFor(changes: Changes, request: Change) {
   switch (request.operation) {
     case "install":
     case "remove":
+      return changes[request.operation]?.(request.name);
     case "update":
-      return changes[request.operation]?.(request.name!);
+      return changes.update?.(request.name);
     case "sync":
     case "clean":
       return changes[request.operation]?.();

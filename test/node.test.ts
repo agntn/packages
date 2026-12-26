@@ -42,6 +42,21 @@ const manifest = (name: string, version: string, extra: object = {}): string =>
 describe("npm", () => {
   const ls = "ls --long --depth=0 --json";
 
+  it("finds a dotted npm alias by its installed name", async () => {
+    const node = {
+      name: "real",
+      version: "1.0.0",
+      location: "node_modules/pkg.alias",
+      path: "/app/node_modules/pkg.alias",
+      from: [""],
+    };
+    const npm = new Npm(context("project", { "query #pkg\\.alias --json": [node] }));
+    await expect(npm.get("pkg.alias")).resolves.toMatchObject([
+      { name: "pkg.alias", direct: true },
+    ]);
+    await expect(npm.dependencies?.("pkg.alias")).resolves.toContain("pkg.alias@1.0.0");
+  });
+
   it("reports an empty install as empty and an invalid tree as an error", async () => {
     const empty = new Npm(context("project", { [ls]: { name: "app", version: "1.0.0" } }));
     await expect(empty.list()).resolves.toEqual([]);
@@ -136,6 +151,23 @@ describe("npm", () => {
 
 describe("pnpm", () => {
   const list = "list --json --depth=0";
+
+  it("respects the workspace's production-only install without hiding missing runtime packages", async () => {
+    const root = await tree({
+      "node_modules/.modules.yaml": "included:\n  dependencies: true\n  devDependencies: false\n",
+      "app/package.json": manifest("app", "1.0.0", {
+        dependencies: { a: "1" },
+        devDependencies: { b: "1" },
+      }),
+      "app/node_modules/a/package.json": manifest("a", "1.0.0"),
+    });
+    const path = join(root, "app");
+    const dependencies = { a: { path: join(path, "node_modules/a"), version: "1.0.0" } };
+    const prod = new Pnpm(context("project", { [list]: [{ path, dependencies }] }));
+    await expect(prod.list()).resolves.toMatchObject([{ name: "a" }]);
+    const broken = new Pnpm(context("project", { [list]: [{ path }] }));
+    await expect(broken.list()).rejects.toThrow("not installed: a.");
+  });
 
   it("tells an uninstalled project from one without dependencies", async () => {
     const root = await tree({

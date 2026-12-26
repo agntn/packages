@@ -34,6 +34,11 @@ it("detects a parent workspace but does not guess between ecosystems", async () 
     args: ["add", "foo"],
   });
 });
+it("does not let package.json select a system installer", async () => {
+  const cwd = project();
+  writeFileSync(join(cwd, "package.json"), JSON.stringify({ packageManager: "pacman@7.1.0" }));
+  await expect(update(undefined, { cwd })).rejects.toThrow("Unsupported Node.js manager");
+});
 it("does not silently upgrade the system or run a flag as a package", async () => {
   for (const name of ["--force", "../evil", "a;echo", "https://host/name", "foo@latest", ""])
     await expect(install(name, { manager: "npm" })).rejects.toThrow("bare");

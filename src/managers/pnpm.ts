@@ -7,7 +7,13 @@ import {
   type PackageRecord,
   type Scope,
 } from "../core/manager.ts";
-import { binaries, canonical, owningPackage, readManifest } from "../core/node-files.ts";
+import {
+  binaries,
+  canonical,
+  includedGroups,
+  owningPackage,
+  readManifest,
+} from "../core/node-files.ts";
 import {
   declaredTree,
   isJson,
@@ -94,15 +100,21 @@ function nested(node: Json): readonly PackageRecord[] {
 
 // pnpm lists nothing for an uninstalled project, so compare with what it declares.
 async function assertInstalled(project: Json): Promise<void> {
-  const manifest = await readManifest(toText(project["path"], "pnpm list"));
+  const directory = toText(project["path"], "pnpm list");
+  const manifest = await readManifest(directory);
   if (!manifest) return;
   const keys = (field: string): readonly string[] =>
     Object.keys(toJson(manifest[field] ?? {}, "package.json"));
   const optional = new Set(keys("optionalDependencies"));
   const present = new Set(grouped(project).map(({ name }) => name));
-  const missing = [...keys("dependencies"), ...keys("devDependencies")].filter(
-    (name) => !present.has(name) && !optional.has(name),
+  const absent = ["dependencies", "devDependencies"].flatMap((group) =>
+    keys(group)
+      .filter((name) => !present.has(name) && !optional.has(name))
+      .map((name) => ({ group, name })),
   );
+  if (!absent.length) return;
+  const included = await includedGroups(directory);
+  const missing = absent.filter(({ group }) => included[group] !== false).map(({ name }) => name);
   if (missing.length > 0) {
     throw new PackageError(
       `pnpm: declared dependencies are not installed: ${missing.join(", ")}. Run sync first.`,

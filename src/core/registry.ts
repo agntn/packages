@@ -38,7 +38,13 @@ function infer(options: Options): string {
     throw new PackageError(
       "Specify a manager: " + (projects.map((p) => p.manager).join(", ") || "no project detected"),
     );
-  return projects[0]!.manager;
+  const project = projects[0]!;
+  if (
+    project.evidence === "package.json#packageManager" &&
+    registry.get(project.manager)?.ecosystem !== "npm"
+  )
+    throw new PackageError(`Unsupported Node.js manager: ${project.manager}`);
+  return project.manager;
 }
 
 export function target(options: Options) {

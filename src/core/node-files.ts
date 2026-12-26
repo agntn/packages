@@ -2,6 +2,7 @@ import { readFile, realpath, stat } from "node:fs/promises";
 import { dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import type { PackageRecord } from "./manager.ts";
 import { isJson, parseJson, toJson, type Json } from "./node-json.ts";
+import { parse } from "yaml";
 
 // pnpm and Windows command shims are small scripts; anything larger is not one.
 const SHIM_LIMIT = 64 * 1024;
@@ -14,6 +15,24 @@ async function ifExists<T>(read: () => Promise<T>): Promise<T | undefined> {
       if (error.code === "ENOENT" || error.code === "ENOTDIR") return undefined;
     }
     throw error;
+  }
+}
+
+/**
+ * A workspace shares its installation policy through the root modules directory.
+ *
+ * @param directory - Project whose installed packages pnpm listed.
+ * @returns {Promise<Json>} Group flags from the nearest installation, or none if no policy was recorded.
+ */
+export async function includedGroups(directory: string): Promise<Json> {
+  for (let root = directory; ; root = dirname(root)) {
+    const file = join(root, "node_modules", ".modules.yaml");
+    const text = await ifExists(() => readFile(file, "utf8"));
+    if (text !== undefined) {
+      const data: unknown = parse(text);
+      return isJson(data) && isJson(data["included"]) ? data["included"] : {};
+    }
+    if (dirname(root) === root) return {};
   }
 }
 

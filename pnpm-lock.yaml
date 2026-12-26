@@ -22,6 +22,9 @@ catalogs:
     '@modelcontextprotocol/server':
       specifier: 2.4.0
       version: 2.4.0
+    yaml:
+      specifier: 2.9.0
+      version: 2.9.0
   dev:
     '@agntn/ox':
       specifier: 0.2.0
@@ -64,6 +67,9 @@ importers:
       '@modelcontextprotocol/server':
         specifier: catalog:deps
         version: 2.4.0
+      yaml:
+        specifier: catalog:deps
+        version: 2.9.0
     devDependencies:
       '@agntn/ox':
         specifier: catalog:dev

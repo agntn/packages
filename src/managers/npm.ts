@@ -84,7 +84,14 @@ function record(name: string, entry: Json, direct: boolean): PackageRecord {
 
 function queried(node: Json): PackageRecord {
   const from = node["from"];
-  return record(toText(node["name"], "npm query"), node, Array.isArray(from) && from.includes(""));
+  const location = toText(node["location"], "npm query");
+  const installed = location.split(/(?:^|\/)node_modules\//).at(-1);
+  const name = installed && installed !== location ? installed : toText(node["name"], "npm query");
+  return record(name, node, Array.isArray(from) && from.includes(""));
+}
+
+function selector(name: string) {
+  return `#${name.replaceAll(/[.~]/g, "\\$&")}`;
 }
 
 function dependents(node: Json): readonly TreeNode[] {
@@ -178,7 +185,7 @@ export class Npm extends Manager {
   }
 
   override async get(name: string): Promise<readonly PackageRecord[]> {
-    return (await this.#query(`[name="${name}"]`)).map((node) => queried(node));
+    return (await this.#query(selector(name))).map((node) => queried(node));
   }
 
   override async owner(path: string): Promise<readonly PackageRecord[]> {
@@ -202,7 +209,7 @@ export class Npm extends Manager {
   }
 
   override async dependencies?(name: string): Promise<string> {
-    const nodes = await this.#query(`[name="${name}"]`);
+    const nodes = await this.#query(selector(name));
     if (nodes.length === 0) return `No installed copy of ${name}`;
     return renderTree(
       nodes.map((node) => {

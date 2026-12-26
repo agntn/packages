@@ -34,7 +34,7 @@ const names = {
   cargo: /^[a-z\d_][\w-]*$/i,
 };
 export function packageName(name: string, ecosystem: Ecosystem) {
-  if (!names[ecosystem].test(name))
+  if (typeof name !== "string" || !names[ecosystem].test(name))
     throw new PackageError(
       `Expected a bare ${ecosystem} package name, not a flag, path or version`,
     );
