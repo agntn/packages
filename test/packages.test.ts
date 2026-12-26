@@ -1,0 +1,114 @@
+import { mkdirSync, mkdtempSync, writeFileSync, rmSync } from "node:fs";
+import { join, resolve } from "node:path";
+import { tmpdir } from "node:os";
+import { spawnSync } from "node:child_process";
+import { Client, InMemoryTransport } from "@modelcontextprotocol/client";
+import { invokeTool } from "@agntn/tools";
+import { it, expect, onTestFinished } from "vite-plus/test";
+import { detect, install, update, create, providers, list } from "../src/index.ts";
+import { createMcpServer } from "../src/mcp.ts";
+import { packageTools } from "../src/tools.ts";
+import extension from "../extensions/omp/packages.ts";
+import { registerOmpExtension, ompToolContext } from "./fixtures/omp-host.ts";
+import { loadPiExtension } from "./fixtures/pi-host.ts";
+
+function project() {
+  const cwd = mkdtempSync(join(tmpdir(), "packages-test-"));
+  onTestFinished(() => rmSync(cwd, { recursive: true, force: true }));
+  writeFileSync(
+    join(cwd, "package.json"),
+    JSON.stringify({ name: "fixture", packageManager: "pnpm@12.31.0" }),
+  );
+  return cwd;
+}
+it("detects a parent workspace but does not guess between ecosystems", async () => {
+  const cwd = project();
+  const sub = join(cwd, "child");
+  mkdirSync(sub);
+  writeFileSync(join(sub, "package.json"), "{}");
+  expect(detect(sub)).toMatchObject([{ manager: "pnpm", root: cwd }]);
+  writeFileSync(join(sub, "Cargo.toml"), "");
+  await expect(install("foo", { cwd: sub })).rejects.toThrow("Specify a manager");
+  expect(await install("foo", { cwd: sub, manager: "cargo" })).toMatchObject({
+    applied: false,
+    args: ["add", "foo"],
+  });
+});
+it("does not silently upgrade the system or run a flag as a package", async () => {
+  for (const name of ["--force", "../evil", "a;echo", "https://host/name", "foo@latest", ""])
+    await expect(install(name, { manager: "npm" })).rejects.toThrow("bare");
+  await expect(update("bash", { manager: "pacman" })).rejects.toThrow();
+  expect(await update(undefined, { manager: "pacman" })).toMatchObject({
+    args: ["-Syu"],
+    applied: false,
+  });
+  expect(() => create("cargo", { scope: "system" })).toThrow("does not support");
+});
+it("reports native scope capabilities and rejects already cancelled queries", async () => {
+  expect(providers().sort()).toEqual(["cargo", "npm", "pacman", "paru", "pnpm", "uv"]);
+  expect(create("cargo", { scope: "global" }).capabilities()).toMatchObject({
+    owner: true,
+    update: false,
+  });
+  expect(create("cargo").capabilities()).toMatchObject({ owner: false, update: true });
+  await expect(list({ manager: "npm", signal: AbortSignal.abort() })).rejects.toThrow();
+});
+it("never treats an apply flag from a headless client as user approval", async () => {
+  const tool = packageTools.find((t) => t.name === "packages_install")!;
+  const input = { manager: "npm", name: "is-number", cwd: project(), apply: true };
+  await expect(invokeTool(tool, input)).rejects.toThrow("approval");
+  await expect(
+    invokeTool(tool, input, { ask: async () => ({ action: "decline" }) }),
+  ).rejects.toThrow("approval");
+});
+it("previews without a native manager on PATH and fails on a typo", () => {
+  const cli = (...args: readonly string[]) =>
+    spawnSync(process.execPath, ["dist/cli.mjs", ...args], {
+      env: { ...process.env, PATH: "" },
+      encoding: "utf8",
+    });
+  const preview = cli("install", "ripgrep", "--manager", "pacman", "--json");
+  expect(JSON.parse(preview.stdout)).toMatchObject({
+    manager: "pacman",
+    applied: false,
+    args: ["-S", "--needed", "--", "ripgrep"],
+  });
+  expect(cli("install", "ripgrep", "--manager", "pacman", "--aply").status).toBe(1);
+});
+it("serves discovery and rejects malformed changes over MCP", async () => {
+  const [a, b] = InMemoryTransport.createLinkedPair();
+  const server = createMcpServer();
+  const client = new Client({ name: "test", version: "1" });
+  onTestFinished(async () => {
+    await client.close();
+    await server.close();
+  });
+  await Promise.all([client.connect(a), server.connect(b)]);
+  const tools = (await client.listTools()).tools;
+  expect(tools.find((t) => t.name === "packages_install")?.annotations?.readOnlyHint).toBe(false);
+  const found = await client.callTool({ name: "packages_detect", arguments: { cwd: project() } });
+  expect(JSON.stringify(found.content)).toContain("pnpm");
+  expect(
+    (
+      await client.callTool({
+        name: "packages_install",
+        arguments: { name: "example", aply: true },
+      })
+    ).isError,
+  ).toBe(true);
+});
+it("executes a preview through Pi and OMP without an interactive shell", async () => {
+  const pi = await loadPiExtension(resolve("extensions/pi/packages.ts"));
+  const omp = await registerOmpExtension(extension);
+  const args = { name: "serde", manager: "cargo", cwd: project() };
+  const first = await pi
+    .tool("packages_install")
+    .execute("call", args, undefined, undefined, pi.context);
+  const second = await omp
+    .tool("packages_install")
+    .execute("call", args, undefined, undefined, ompToolContext);
+  for (const result of [first, second]) {
+    expect(JSON.stringify(result.content)).toContain("Preview: cargo add serde");
+    expect(result.details).toMatchObject({ applied: false, scope: "project" });
+  }
+}, 30000);

@@ -1,0 +1,231 @@
+import { mkdir, mkdtemp, realpath, rm, symlink, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { dirname, join } from "node:path";
+import { afterEach, describe, expect, it } from "vite-plus/test";
+import type { Context, Run, Scope } from "../src/core/manager.ts";
+import { Npm } from "../src/managers/npm.ts";
+import { Pnpm } from "../src/managers/pnpm.ts";
+
+const trees: string[] = [];
+
+afterEach(async () => {
+  await Promise.all(trees.splice(0).map((tree) => rm(tree, { recursive: true, force: true })));
+});
+
+// Writes files under a fresh temporary directory and returns its real path.
+async function tree(files: Readonly<Record<string, string>>): Promise<string> {
+  const root = await realpath(await mkdtemp(join(tmpdir(), "packages-node-")));
+  trees.push(root);
+  for (const [file, content] of Object.entries(files)) {
+    await mkdir(dirname(join(root, file)), { recursive: true });
+    await writeFile(join(root, file), content);
+  }
+  return root;
+}
+
+// Answers fixed native output per command line, with the exit code the runner would accept.
+function context(scope: Scope, replies: Readonly<Record<string, unknown>>, code = 0): Context {
+  const run: Run = async (args, options) => {
+    const command = args.join(" ");
+    if (!(command in replies)) throw new Error(`unexpected command: ${command}`);
+    const reply = replies[command];
+    const stdout = typeof reply === "string" ? reply : JSON.stringify(reply);
+    if (code !== 0 && !options?.accept?.includes(code)) throw new Error(`exit ${code}`);
+    return { stdout, stderr: "", code };
+  };
+  return { cwd: "/nowhere", scope, run };
+}
+
+const manifest = (name: string, version: string, extra: object = {}): string =>
+  JSON.stringify({ name, version, ...extra });
+
+describe("npm", () => {
+  const ls = "ls --long --depth=0 --json";
+
+  it("reports an empty install as empty and an invalid tree as an error", async () => {
+    const empty = new Npm(context("project", { [ls]: { name: "app", version: "1.0.0" } }));
+    await expect(empty.list()).resolves.toEqual([]);
+
+    const spec = "private@git+https://user:s3cret@host.example/private.git";
+    const invalid = new Npm(
+      context(
+        "project",
+        {
+          [ls]: {
+            problems: [`missing: ${spec}, required by app@1.0.0`],
+            dependencies: { private: { missing: true } },
+            error: { code: "ELSPROBLEMS", summary: `missing: ${spec}`, detail: "" },
+          },
+        },
+        1,
+      ),
+    );
+    const error = await invalid.list().catch((reason: unknown) => String(reason));
+    expect(error).toContain("invalid (1 missing)");
+    expect(error).not.toContain("s3cret");
+  });
+
+  it("lists nothing for a global tree that was never created, but not for other errors", async () => {
+    const missing = { error: { code: "ENOENT", summary: "ENOENT: lstat", detail: "" } };
+    const fresh = await tree({});
+    const unused = new Npm(
+      context("global", { [`${ls} -g`]: missing, "root -g": `${fresh}/lib/node_modules\n` }),
+    );
+    await expect(unused.list()).resolves.toEqual([]);
+
+    const broken = new Npm(context("global", { [`${ls} -g`]: missing, "root -g": `${fresh}\n` }));
+    await expect(broken.list()).rejects.toThrow("ENOENT");
+  });
+
+  it("flattens duplicate outdated entries and rejects uninstalled or failed checks", async () => {
+    const entry = { current: "1.0.0", wanted: "1.1.0", latest: "2.0.0" };
+    const listed = new Npm(context("project", { "outdated --json": { a: [entry, entry] } }, 1));
+    await expect(listed.outdated?.()).resolves.toEqual([
+      { name: "a", ...entry },
+      { name: "a", ...entry },
+    ]);
+
+    const uninstalled = new Npm(
+      context("project", { "outdated --json": { a: { wanted: "1.0.0", latest: "1.0.0" } } }, 1),
+    );
+    await expect(uninstalled.outdated?.()).rejects.toThrow("not installed");
+
+    const offline = new Npm(
+      context(
+        "project",
+        { "audit --json": { message: "connect ECONNREFUSED", error: { summary: "" } } },
+        1,
+      ),
+    );
+    await expect(offline.audit?.()).rejects.toThrow("ECONNREFUSED");
+  });
+
+  it("marks direct copies and finds the package that owns a linked executable", async () => {
+    const root = await tree({
+      "node_modules/a/bin/cli.js": "",
+      "node_modules/a/node_modules/b/cli.js": "",
+      "other/cli.js": "",
+    });
+    await mkdir(join(root, "node_modules/.bin"));
+    await symlink("../a/bin/cli.js", join(root, "node_modules/.bin/a"));
+    const node = (name: string, location: string, from: readonly string[]) => ({
+      name,
+      version: "1.0.0",
+      location,
+      path: join(root, location),
+      from,
+      bin: { [name]: "cli.js" },
+    });
+    const nodes = [
+      node("app", "", []),
+      node("a", "node_modules/a", [""]),
+      node("b", "node_modules/a/node_modules/b", ["node_modules/a"]),
+    ];
+    const npm = new Npm(context("project", { "query * --json": nodes }));
+
+    await expect(npm.owner(join(root, "node_modules/.bin/a"))).resolves.toMatchObject([
+      { name: "a", direct: true, binaries: ["a"] },
+    ]);
+    await expect(npm.owner(join(root, "node_modules/a/node_modules/b/cli.js"))).resolves.toEqual([
+      expect.objectContaining({ name: "b", direct: false }),
+    ]);
+    await expect(npm.owner(join(root, "other/cli.js"))).resolves.toEqual([]);
+    await expect(npm.owner(join(root, "gone"))).resolves.toEqual([]);
+  });
+});
+
+describe("pnpm", () => {
+  const list = "list --json --depth=0";
+
+  it("tells an uninstalled project from one without dependencies", async () => {
+    const root = await tree({
+      "package.json": manifest("app", "1.0.0", {
+        dependencies: { a: "^1.0.0" },
+        optionalDependencies: { "other-platform": "1.0.0" },
+      }),
+    });
+    const uninstalled = new Pnpm(context("project", { [list]: [{ name: "app", path: root }] }));
+    await expect(uninstalled.list()).rejects.toThrow("not installed: a.");
+    await expect(uninstalled.outdated?.()).rejects.toThrow("not installed: a.");
+
+    const bare = await tree({ "package.json": manifest("app", "1.0.0") });
+    const empty = new Pnpm(
+      context("project", { [list]: [{ name: "app", path: bare }], "why --json a": "" }),
+    );
+    await expect(empty.list()).resolves.toEqual([]);
+    await expect(empty.why?.("a")).resolves.toBe("No installed copy of a");
+  });
+
+  it("splits workspace outdated keys into one row per dependent project", async () => {
+    const root = await tree({ "package.json": manifest("root", "0.0.0") });
+    const entry = (current: string, dependents: readonly string[]) => ({
+      current,
+      wanted: current,
+      latest: "3.0.0",
+      dependentPackages: dependents.map((name) => ({ name, location: `/ws/${name}` })),
+    });
+    const pnpm = new Pnpm(
+      context("workspace", {
+        [`${list} -r`]: [{ name: "root", path: root }],
+        "outdated --format json -r": {
+          "@s/a@1.0.0": entry("1.0.0", ["x"]),
+          "@s/a@2.0.0 (dev)": entry("2.0.0", ["y", "z"]),
+          "@s/b": entry("2.5.0", ["x"]),
+        },
+      }),
+    );
+    const found = await pnpm.outdated?.();
+    expect(found?.map((item) => [item.name, item.current, item.workspace])).toEqual([
+      ["@s/a", "1.0.0", "x"],
+      ["@s/a", "2.0.0", "y"],
+      ["@s/a", "2.0.0", "z"],
+      ["@s/b", "2.5.0", "x"],
+    ]);
+  });
+
+  it("follows a shim trailer to the owning package, not a package of the same name", async () => {
+    const root = await tree({
+      "store/a/package.json": manifest("a", "1.2.0", { bin: "cli.js" }),
+      "store/a/cli.js": "",
+      "elsewhere/a/cli.js": "",
+      "bin/a": "#!/bin/sh\nexec node x\n# cmd-shim-target=../store/a/cli.js\n",
+      "bin/fake": "#!/bin/sh\n# cmd-shim-target=../elsewhere/a/cli.js\n",
+    });
+    const dependencies = { a: { version: "1.2.0", path: join(root, "store/a") } };
+    const pnpm = new Pnpm(context("global", { "list --json --depth=0 -g": [{ dependencies }] }));
+    await expect(pnpm.owner(join(root, "bin/a"))).resolves.toMatchObject([
+      { name: "a", version: "1.2.0", binaries: ["a"] },
+    ]);
+    await expect(pnpm.owner(join(root, "bin/fake"))).resolves.toEqual([]);
+  });
+
+  it("surfaces native errors without registry credentials", async () => {
+    const message = "request to https://user:s3cret@registry.example/a?token=s3cret failed";
+    const pnpm = new Pnpm(
+      context("project", { "audit --json": { error: { code: "ERR_PNPM_X", message } } }, 1),
+    );
+    const error = await pnpm.audit?.().catch((reason: unknown) => String(reason));
+    expect(error).toContain("ERR_PNPM_X");
+    expect(error).not.toContain("s3cret");
+
+    const garbled = new Pnpm(context("project", { "audit --json": "WARN //r/:_authToken=s3cret" }));
+    await expect(garbled.audit?.()).rejects.toThrow("not valid JSON");
+    await expect(garbled.audit?.()).rejects.not.toThrow("s3cret");
+  });
+});
+
+describe("node mutations", () => {
+  it.each([Npm, Pnpm])("$key keeps a named update to that name", (Type) => {
+    for (const scope of Type.scopes) {
+      const argv = new Type(context(scope, {})).changes.update?.("a");
+      expect(argv?.at(-1)).toBe("a");
+    }
+  });
+
+  it("offers only what each scope supports natively", () => {
+    const npm = new Npm(context("global", {})).capabilities();
+    expect(npm).toMatchObject({ why: false, audit: false, sync: false, clean: true });
+    const pnpm = new Pnpm(context("global", {})).capabilities();
+    expect(pnpm).toMatchObject({ why: true, audit: false, sync: false, clean: true });
+  });
+});

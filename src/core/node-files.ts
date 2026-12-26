@@ -1,0 +1,75 @@
+import { readFile, realpath, stat } from "node:fs/promises";
+import { dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
+import type { PackageRecord } from "./manager.ts";
+import { isJson, parseJson, toJson, type Json } from "./node-json.ts";
+
+// pnpm and Windows command shims are small scripts; anything larger is not one.
+const SHIM_LIMIT = 64 * 1024;
+
+async function ifExists<T>(read: () => Promise<T>): Promise<T | undefined> {
+  try {
+    return await read();
+  } catch (error) {
+    if (error instanceof Error && "code" in error) {
+      if (error.code === "ENOENT" || error.code === "ENOTDIR") return undefined;
+    }
+    throw error;
+  }
+}
+
+export function canonical(path: string): Promise<string | undefined> {
+  return ifExists(() => realpath(path));
+}
+
+export async function readManifest(directory: string): Promise<Json | undefined> {
+  const content = await ifExists(() => readFile(join(directory, "package.json"), "utf8"));
+  if (content === undefined) return undefined;
+  return toJson(parseJson(content, "package.json"), "package.json");
+}
+
+export function binaries(name: string, bin: unknown): readonly string[] | undefined {
+  if (typeof bin === "string") return [name.slice(name.indexOf("/") + 1)];
+  return isJson(bin) ? Object.keys(bin) : undefined;
+}
+
+// Follows symlinks, then the target a command shim records in its own trailer.
+async function executableTarget(path: string): Promise<string | undefined> {
+  const real = await canonical(path);
+  if (real === undefined) return undefined;
+  const info = await stat(real);
+  if (!info.isFile() || info.size > SHIM_LIMIT) return real;
+  const content = await readFile(real, "utf8");
+  const target = content.startsWith("#!")
+    ? /^# cmd-shim-target=(.+?)\r?$/m.exec(content)?.[1]
+    : undefined;
+  return target === undefined ? real : canonical(resolve(dirname(real), target));
+}
+
+// Files under a nested node_modules belong to the nested package, not to this one.
+function contains(directory: string, target: string): boolean {
+  const inner = relative(directory, target);
+  if (isAbsolute(inner)) return false;
+  const parts = inner.split(sep);
+  return parts[0] !== ".." && !parts.includes("node_modules");
+}
+
+export async function owningPackage(
+  path: string,
+  candidates: readonly PackageRecord[],
+): Promise<PackageRecord | undefined> {
+  const target = await executableTarget(path);
+  if (target === undefined) return undefined;
+  const located = await Promise.all(
+    candidates.map(async (record) => {
+      const directory = record.path === undefined ? undefined : await canonical(record.path);
+      return directory !== undefined && contains(directory, target)
+        ? { record, depth: directory.length }
+        : undefined;
+    }),
+  );
+  let best: (typeof located)[number];
+  for (const match of located) {
+    if (match && (!best || match.depth > best.depth)) best = match;
+  }
+  return best?.record;
+}
