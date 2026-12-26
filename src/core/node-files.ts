@@ -60,16 +60,26 @@ export function binaries(name: string, bin: unknown): readonly string[] | undefi
   return isJson(bin) ? Object.keys(bin) : undefined;
 }
 
-// Follows symlinks, then the target a command shim records in its own trailer.
+// pnpm 10 writes the target into each invocation instead of a cmd-shim-target trailer.
+function legacyShimTarget(content: string): string | undefined {
+  if (/^#!\/bin\/sh\r?\nbasedir=\$\(dirname /.test(content))
+    return /"\$basedir\/([^"\r\n]+)"[ \t]+"\$@"\r?$/m.exec(content)?.[1];
+  if (content.startsWith("@SETLOCAL"))
+    return /"%~dp0\\([^"\r\n]+)"[ \t]+%\*\r?$/m.exec(content)?.[1]?.replaceAll("\\", "/");
+  if (content.startsWith("#!/usr/bin/env pwsh"))
+    return /"\$basedir\/([^"\r\n]+)"[ \t]+\$args\r?$/m.exec(content)?.[1];
+  return undefined;
+}
 async function executableTarget(path: string): Promise<string | undefined> {
   const real = await canonical(path);
   if (real === undefined) return undefined;
   const info = await stat(real);
   if (!info.isFile() || info.size > SHIM_LIMIT) return real;
   const content = await readFile(real, "utf8");
-  const target = content.startsWith("#!")
+  const trailer = content.startsWith("#!")
     ? /^# cmd-shim-target=(.+?)\r?$/m.exec(content)?.[1]
     : undefined;
+  const target = trailer ?? legacyShimTarget(content);
   return target === undefined ? real : canonical(resolve(dirname(real), target));
 }
 

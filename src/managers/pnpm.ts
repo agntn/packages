@@ -181,10 +181,15 @@ function dependents(node: Json): readonly TreeNode[] {
   });
 }
 
-function explained(name: string, instance: Json): TreeNode {
-  const id = nodeLabel(name, instance["version"]);
+async function explained(name: string, instance: Json): Promise<TreeNode> {
+  const path = toText(instance["path"], "pnpm why");
+  const version = nodeVersion(instance["version"]);
+  const installed =
+    version && /^(?:file|link):/.test(version)
+      ? (await installedManifest(name, path))["version"]
+      : version;
   return {
-    label: `${id} (${toText(instance["path"], "pnpm why")})`,
+    label: `${nodeLabel(name, installed)} (${path})`,
     children: dependents(instance),
   };
 }
@@ -294,7 +299,7 @@ export class Pnpm extends Manager {
   override async why?(name: string): Promise<string> {
     const instances = await this.#why(name);
     if (instances.length > 0) {
-      return renderTree(instances.map((instance) => explained(name, instance)));
+      return renderTree(await Promise.all(instances.map((instance) => explained(name, instance))));
     }
     // `pnpm why` leaves out `link:` dependencies and cannot tell uninstalled from unused.
     const linked = (await this.list()).filter((item) => item.name === name);

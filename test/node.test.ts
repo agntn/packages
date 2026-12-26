@@ -299,7 +299,7 @@ describe("pnpm", () => {
       "node_modules/foo/package.json": manifest("foo", "1.0.0"),
     });
     const app = { name: "app", version: "3.0.0", path };
-    const foo = { version: "1.0.0", path: join(path, "node_modules/foo") };
+    const foo = { version: "file:lib", path: join(path, "node_modules/foo") };
     const pnpm = new Pnpm(
       context("project", {
         [list]: [app],
@@ -341,6 +341,28 @@ describe("pnpm", () => {
       ["@s/a", "2.0.0", "z"],
       ["@s/b", "2.5.0", "x"],
     ]);
+  });
+
+  it("resolves pnpm 10 shims by their script path without evaluating them", async () => {
+    const header = '#!/bin/sh\nbasedir=$(dirname "$0")\n';
+    const root = await tree({
+      "store/a/package.json": manifest("a", "1.2.0", { bin: "cli tool.js" }),
+      "store/a/cli tool.js": "",
+      "bin/a": header + '  exec "$basedir/node"  "$basedir/../store/a/cli tool.js" "$@"\n',
+      "bin/no-interpreter": header + '"$basedir/../store/a/cli tool.js"   "$@"\n',
+      "bin/a.cmd": '@SETLOCAL\r\n  node  "%~dp0\\..\\store\\a\\cli tool.js" %*\r\n',
+      "bin/a.ps1":
+        '#!/usr/bin/env pwsh\n    & "node$exe" "$basedir/../store/a/cli tool.js" $args\n',
+      "bin/unrelated": '#!/bin/sh\n  exec node "$basedir/../store/a/cli tool.js" "$@"\n',
+    });
+    const dependencies = { a: { path: join(root, "store/a"), version: "1.2.0" } };
+    const pnpm = new Pnpm(context("global", { "list --json --depth=0 -g": [{ dependencies }] }));
+    for (const file of ["a", "no-interpreter", "a.cmd", "a.ps1"]) {
+      await expect(pnpm.owner(join(root, "bin", file))).resolves.toMatchObject([
+        { name: "a", version: "1.2.0" },
+      ]);
+    }
+    await expect(pnpm.owner(join(root, "bin/unrelated"))).resolves.toEqual([]);
   });
 
   it("follows a shim trailer to the owning package, not a package of the same name", async () => {
