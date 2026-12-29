@@ -15,7 +15,6 @@ export default async function packagesExtension(pi: ExtensionAPI) {
     : import("../../dist/tools.mjs"))) as typeof Definitions;
   pi.setLabel("Packages");
   registerOmpTools(pi, packageTools, {
-    Text: pi.pi.Text,
     renderers: Object.fromEntries(packageTools.map((tool) => [tool.name, { describeCall }])),
   });
 }
