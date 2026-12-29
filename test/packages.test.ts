@@ -10,7 +10,7 @@ import { createMcpServer } from "../src/mcp.ts";
 import { executableNames } from "../src/core/process.ts";
 import { packageTools } from "../src/tools.ts";
 import extension from "../extensions/omp/packages.ts";
-import { registerOmpExtension, ompToolContext } from "./fixtures/omp-host.ts";
+import { ompTestTheme, ompToolContext, registerOmpExtension } from "./fixtures/omp-host.ts";
 import { loadPiExtension } from "./fixtures/pi-host.ts";
 
 function project() {
@@ -128,6 +128,21 @@ it("serves discovery and rejects malformed changes over MCP", async () => {
       })
     ).isError,
   ).toBe(true);
+});
+it("draws a call and a result row for every tool in OMP", async () => {
+  const omp = await registerOmpExtension(extension);
+  const args = { name: "ripgrep", apply: true };
+  const result = { content: [{ type: "text" as const, text: "native output" }], details: {} };
+  for (const { name, title } of packageTools) {
+    const tool = omp.tool(name);
+    const call = tool.renderCall?.(args, { expanded: false, isPartial: true }, ompTestTheme);
+    const row = call?.render(80).join("\n");
+    expect(row, name).toContain(`accent(${title})`);
+    expect(row, name).toContain("name=ripgrep apply=true");
+    const view = { expanded: false, isPartial: false };
+    const answer = tool.renderResult?.(result, view, ompTestTheme);
+    expect(answer?.render(80).join("\n"), name).toContain("native output");
+  }
 });
 it("executes a preview through Pi and OMP without an interactive shell", async () => {
   const pi = await loadPiExtension(resolve("extensions/pi/packages.ts"));

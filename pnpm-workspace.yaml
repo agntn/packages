@@ -49,7 +49,7 @@ catalog:
 catalogs:
   deps:
     "@agntn/registries": 0.5.1
-    "@agntn/tools": 0.4.1
+    "@agntn/tools": 0.4.2
     "@modelcontextprotocol/server": 2.4.0
     cross-spawn: 7.0.6
     yaml: 2.9.0
