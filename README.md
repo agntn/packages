@@ -47,7 +47,9 @@ packages sync --manager uv
 packages clean --manager cargo
 ```
 
-Only run managers in trusted directories with a trusted PATH. Even queries start native programs that can load project configuration and plugins. Updates and audits can contact registries. Installs can run scripts, sync can replace installed dependencies and cleanup can affect shared caches or build directories. Run interactive changes in a terminal. The wrapper never adds `sudo` or bypasses native confirmation prompts.
+Only run managers in trusted directories with a trusted PATH. Even queries start native programs that can load project configuration and plugins. Updates and audits can contact registries.
+
+Installs can run scripts, sync can replace installed dependencies and cleanup can affect shared caches or build directories. Run interactive changes in a terminal. The wrapper never adds `sudo` or bypasses native confirmation prompts.
 
 ## Managers
 
@@ -60,7 +62,9 @@ Only run managers in trusted directories with a trusted PATH. Even queries start
 | uv      | project, environment, global | The project graph comes from the lockfile. Use environment for the virtual environment or global for `uv tool`.                        |
 | cargo   | project, global              | Projects need a lockfile and cached crates for the host. Global lists `cargo install` tools. Project sync fetches locked dependencies. |
 
-`packages managers` shows the operations for each scope. For npm and pnpm, `list` shows top-level packages and `get` also looks for transitive copies. In a pnpm workspace, sync and audit can cover every member even in project scope. Global pnpm ownership checks top-level packages, not their private dependencies. The uv environment scope uses the nearest `.venv` rather than `VIRTUAL_ENV`. The uv project audit and JSON tree use preview features of uv 0.14.
+`packages managers` shows the operations for each scope. For npm and pnpm, `list` shows top-level packages and `get` also looks for transitive copies. In a pnpm workspace, sync and audit can cover every member even in project scope. Global pnpm ownership checks top-level packages, not their private dependencies.
+
+The uv environment scope uses the nearest `.venv` rather than `VIRTUAL_ENV`. The uv project audit and JSON tree use preview features of uv 0.14.
 
 Arch dependency trees require `pactree`. Cargo has no built-in audit or outdated query here. A missing owner can also mean the file was installed by hand.
 
@@ -77,6 +81,14 @@ const preview = await install("serde", { manager: "cargo" });
 Queries return package URLs alongside the manager and scope. A linked private package can omit `version`. Its package URL then has no version either. For published versions and registry metadata, see [@agntn/registries](https://github.com/agntn/registries). Pass `apply: true` to execute a change from code, and `interactive: true` to inherit the terminal.
 
 ## Integrations
+
+Look for these Agent Skills in Pi or OMP. The examples also work with the CLI alone.
+
+- [packages-owner](skills/packages-owner/SKILL.md): Which copy of `rg` comes first on PATH, and who put it there?
+- [packages-inspect](skills/packages-inspect/SKILL.md): Which versions are installed, and what do they depend on?
+- [packages-why](skills/packages-why/SKILL.md): Which manager handles this project, and who pulled in `yaml`?
+- [packages-audit](skills/packages-audit/SKILL.md): What's outdated, and what did the audit actually flag?
+- [packages-change](skills/packages-change/SKILL.md): What would run, and where does the preview stop?
 
 Run `packages mcp` for MCP over stdio. The package also includes Pi and OMP extensions, `packagesAiTools` from `@agntn/packages/ai` and `packageTools` from `@agntn/packages/tools`. Outside the CLI, applying a plan through a tool requires an interactive confirmation. A client without a confirmation channel can still preview it.
 
