@@ -1,6 +1,6 @@
 {
   "name": "@agntn/packages",
-  "version": "0.0.0",
+  "version": "0.0.1",
   "description": "Inspect and manage local packages with npm, pnpm, pacman, paru, uv and Cargo.",
   "keywords": [
     "cargo",
