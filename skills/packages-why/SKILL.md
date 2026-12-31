@@ -1,6 +1,6 @@
 ---
 name: packages-why
-description: Use @agntn/packages to identify a project's package manager or explain why a dependency is installed. Use it when lockfiles disagree or a package shows up in node_modules but not in package.json.
+description: Use @agntn/packages to identify a project's package manager or trace an installed dependency back to the packages that require it. Use it when lockfiles disagree or a package shows up in node_modules but not in package.json.
 compatibility: Requires Node.js as specified in engines.node and the packages CLI on PATH. The example uses npm and an installed project dependency.
 ---
 

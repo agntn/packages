@@ -82,7 +82,13 @@ Queries return package URLs alongside the manager and scope. A linked private pa
 
 ## Integrations
 
-Check the list of Agent Skills for [packages-why](skills/packages-why/SKILL.md) and [packages-change](skills/packages-change/SKILL.md). The first tracks down who pulled a dependency in. The second stops at the preview until you approve the change.
+Look for these Agent Skills in Pi or OMP. The examples also work with the CLI alone.
+
+- [packages-owner](skills/packages-owner/SKILL.md): Which copy of `rg` comes first on PATH, and who put it there?
+- [packages-inspect](skills/packages-inspect/SKILL.md): Which versions are installed, and what do they depend on?
+- [packages-why](skills/packages-why/SKILL.md): Which manager handles this project, and who pulled in `yaml`?
+- [packages-audit](skills/packages-audit/SKILL.md): What's outdated, and what did the audit actually flag?
+- [packages-change](skills/packages-change/SKILL.md): What would run, and where does the preview stop?
 
 Run `packages mcp` for MCP over stdio. The package also includes Pi and OMP extensions, `packagesAiTools` from `@agntn/packages/ai` and `packageTools` from `@agntn/packages/tools`. Outside the CLI, applying a plan through a tool requires an interactive confirmation. A client without a confirmation channel can still preview it.
 

@@ -29,7 +29,14 @@ it("ships the package skills Pi advertises", async () => {
   const { skills, diagnostics } = loadSkillsFromDir({ dir: join(root, "skills"), source: root });
   expect(diagnostics).toEqual([]);
   const visible = skills.filter((skill) => enabled.has(skill.filePath));
-  expect(visible.map((skill) => skill.name).sort()).toEqual(["packages-change", "packages-why"]);
+  expect(visible.map((skill) => skill.name).sort()).toEqual([
+    "packages-audit",
+    "packages-change",
+    "packages-inspect",
+    "packages-owner",
+    "packages-why",
+  ]);
+  expect(new Set(visible.map((skill) => skill.description)).size).toBe(visible.length);
 
   for (const skill of visible) {
     expect(skill.filePath).toBe(join(root, "skills", skill.name, "SKILL.md"));

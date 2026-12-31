@@ -6,7 +6,9 @@ compatibility: Requires Node.js as specified in engines.node and the packages CL
 
 # Preview a package change
 
-Work in a trusted directory with a trusted PATH. Check `packages detect` against the intended project. If the manager or scope is unclear, ask before choosing. A workspace root and the package inside it are different targets.
+Work in a trusted directory with a trusted PATH. Check `packages detect` against the intended project. A workspace root and the package inside it are different targets.
+
+Updating a command that still runs the old version? Check `packages owner` with the command name first. If the manager or scope is unclear, ask before choosing.
 
 ## What would actually run?
 
